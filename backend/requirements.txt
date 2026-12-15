@@ -1,0 +1,25 @@
+--extra-index-url https://download.pytorch.org/whl/cu132
+--extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu132
+
+# Web Framework & Server
+fastapi[standard]==0.168.0
+pydantic-settings==2.16.4
+
+# Database & Vector
+SQLAlchemy==2.1.10
+qdrant-client==1.20.1
+alembic==1.20.1
+
+# PDF Processing
+docling==2.158.0
+
+# Local AI & Embeddings
+torch==2.15.0
+sentence-transformers==6.3.0
+llama-cpp-python==0.3.29
+
+# Utilities
+python-dotenv==1.2.4
+aiofiles==25.1.0
+ruff==0.17.7
+mypy==2.4.1

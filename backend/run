@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Masuk ke direktori script (RAG/backend)
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
+VENV_DIR="$SCRIPT_DIR/.venv"
+REQ_FILE="$SCRIPT_DIR/requirements.txt"
+
+# Pengaturan download paralel & timeout untuk uv
+export UV_CONCURRENT_DOWNLOADS="${UV_CONCURRENT_DOWNLOADS:-8}"
+export UV_HTTP_TIMEOUT="${UV_HTTP_TIMEOUT:-300}"
+
+HOST="${HOST:-0.0.0.0}"
+PORT="${PORT:-8000}"
+
+find_uv() {
+    if command -v uv >/dev/null 2>&1; then
+        command -v uv
+    elif [[ -x "$HOME/.local/bin/uv" ]]; then
+        echo "$HOME/.local/bin/uv"
+    fi
+}
+
+ensure_venv() {
+    local uv_bin="$1"
+    if [[ ! -d "$VENV_DIR" ]]; then
+        echo "Membuat virtual environment (.venv)..."
+        if [[ -n "$uv_bin" ]]; then
+            "$uv_bin" venv "$VENV_DIR" --python 3.12
+        else
+            python3 -m venv "$VENV_DIR"
+        fi
+    fi
+}
+
+configure_cuda_env() {
+    local cuda_lib_dirs=""
+    local d
+    for d in "$VENV_DIR"/lib/python*/site-packages/nvidia/*/lib; do
+        if [[ -d "$d" ]]; then
+            cuda_lib_dirs="${cuda_lib_dirs:+$cuda_lib_dirs:}$d"
+        fi
+    done
+    if [[ -n "$cuda_lib_dirs" ]]; then
+        export LD_LIBRARY_PATH="$cuda_lib_dirs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    fi
+}
+
+install_packages() {
+    local uv_bin
+    uv_bin="$(find_uv || true)"
+    ensure_venv "$uv_bin"
+
+    echo "Menginstall paket dari requirements.txt (worker paralel: $UV_CONCURRENT_DOWNLOADS, timeout: ${UV_HTTP_TIMEOUT}s)..."
+    if [[ -n "$uv_bin" ]]; then
+        "$uv_bin" pip install \
+            --python "$VENV_DIR/bin/python" \
+            --index-strategy unsafe-best-match \
+            -r "$REQ_FILE"
+    else
+        echo "uv tidak ditemukan, memakai pip dengan timeout ${UV_HTTP_TIMEOUT}s..."
+        "$VENV_DIR/bin/python" -m pip install \
+            --default-timeout="$UV_HTTP_TIMEOUT" \
+            --retries=10 \
+            -r "$REQ_FILE"
+    fi
+    local llama_spec llama_index_url
+    llama_spec="$(grep -E '^llama-cpp-python([=<>!~]|$)' "$REQ_FILE" | head -n1 | tr -d '\r' || true)"
+    llama_index_url="$(grep -Eo 'https://abetlen\.github\.io/llama-cpp-python/whl/[^[:space:]]+' "$REQ_FILE" | head -n1 | tr -d '\r' || true)"
+
+    if [[ -n "$llama_spec" && -n "$llama_index_url" ]]; then
+        echo "Memastikan $llama_spec terpasang dari CUDA index ($llama_index_url)..."
+        if [[ -n "$uv_bin" ]]; then
+            "$uv_bin" pip install \
+                --python "$VENV_DIR/bin/python" \
+                --reinstall-package llama-cpp-python \
+                --no-deps \
+                --index-url "$llama_index_url" \
+                "$llama_spec"
+        else
+            "$VENV_DIR/bin/python" -m pip install \
+                --force-reinstall \
+                --no-cache-dir \
+                --no-deps \
+                --index-url "$llama_index_url" \
+                "$llama_spec"
+        fi
+        configure_cuda_env
+        "$VENV_DIR/bin/python" -c "import llama_cpp; print('llama_cpp GPU offload:', llama_cpp.llama_supports_gpu_offload())"
+    fi
+    echo "Instalasi paket selesai."
+}
+
+show_help() {
+    cat <<'EOF'
+Penggunaan: ./run [perintah]
+
+Perintah yang tersedia:
+  (tanpa argumen)   Jalankan server backend FastAPI
+  install           Install / sinkronkan paket dari requirements.txt
+  install-force     Hapus .venv (semua paket) lalu install ulang dari awal
+  help              Tampilkan daftar perintah ini
+
+Variabel opsional:
+  HOST=0.0.0.0 PORT=8000 UV_CONCURRENT_DOWNLOADS=8 UV_HTTP_TIMEOUT=300
+EOF
+}
+
+CMD="${1:-run}"
+
+case "$CMD" in
+    run)
+        if [[ ! -x "$VENV_DIR/bin/uvicorn" ]]; then
+            echo "Error: .venv atau uvicorn belum terpasang. Jalankan './run install' terlebih dahulu." >&2
+            exit 1
+        fi
+        configure_cuda_env
+        echo "Menjalankan backend FastAPI di http://${HOST}:${PORT} ..."
+        exec "$VENV_DIR/bin/uvicorn" main:app --host "$HOST" --port "$PORT" --reload
+        ;;
+    install)
+        install_packages
+        ;;
+    install-force)
+        if [[ -d "$VENV_DIR" ]]; then
+            echo "Menghapus semua paket (.venv)..."
+            rm -rf "$VENV_DIR"
+        fi
+        install_packages
+        ;;
+    help|-h|--help)
+        show_help
+        ;;
+    *)
+        echo "Perintah tidak dikenal: $CMD" >&2
+        echo "" >&2
+        show_help >&2
+        exit 1
+        ;;
+esac

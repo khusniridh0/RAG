@@ -1,0 +1,184 @@
+@layer components {
+  .typeset {
+    --typeset-font-body: inherit;
+    --typeset-font-heading: var(--font-heading);
+    --typeset-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    --typeset-size: 1em;
+    --typeset-leading: 1.75;
+    --typeset-flow: 1.25em;
+
+    font-family: var(--typeset-font-body);
+    font-size: var(--typeset-size);
+    line-height: var(--typeset-leading);
+    color: var(--foreground);
+    max-width: 100%;
+    overflow-wrap: break-word;
+  }
+
+  .typeset :where(*:not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *)) {
+    box-sizing: border-box;
+  }
+
+  .typeset > :where(:first-child:not(.not-typeset, [data-not-typeset])) {
+    margin-block-start: 0;
+  }
+
+  .typeset :where(p, ul, ol, pre, blockquote, table, figure, hr, .typeset-scroll):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    margin-block-start: var(--typeset-flow);
+    margin-block-end: 0;
+  }
+
+  .typeset :where(h1, h2, h3, h4, h5, h6):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    font-family: var(--typeset-font-heading);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+    color: var(--foreground);
+    margin-block-start: calc(var(--typeset-flow) * 1.5);
+    margin-block-end: 0;
+  }
+
+  .typeset :where(h1):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    font-size: 1.875em;
+  }
+
+  .typeset :where(h2):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    font-size: 1.5em;
+    padding-bottom: 0.3em;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .typeset :where(h3):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    font-size: 1.25em;
+  }
+
+  .typeset :where(h4):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    font-size: 1.075em;
+  }
+
+  .typeset :where(h1 + *, h2 + *, h3 + *, h4 + *):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    margin-block-start: calc(var(--typeset-flow) * 0.65);
+  }
+
+  .typeset :where(a):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    color: var(--primary);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+    font-weight: 500;
+  }
+
+  .typeset :where(strong, b):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    font-weight: 600;
+    color: var(--foreground);
+  }
+
+  .typeset :where(ul, ol):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    padding-inline-start: 1.5em;
+  }
+
+  .typeset :where(ul):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    list-style-type: disc;
+  }
+
+  .typeset :where(ol):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    list-style-type: decimal;
+  }
+
+  .typeset :where(li + li):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    margin-block-start: calc(var(--typeset-flow) * 0.35);
+  }
+
+  .typeset :where(blockquote):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    border-inline-start: 3px solid var(--border);
+    padding-inline-start: 1em;
+    color: var(--muted-foreground);
+    font-style: italic;
+  }
+
+  .typeset :where(code):not(pre code):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    font-family: var(--typeset-font-mono);
+    font-size: 0.875em;
+    background: var(--muted);
+    color: var(--foreground);
+    padding: 0.15em 0.35em;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+  }
+
+  .typeset :where(pre):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    font-family: var(--typeset-font-mono);
+    font-size: 0.85em;
+    line-height: 1.6;
+    background: var(--muted);
+    color: var(--foreground);
+    padding: 0.9em 1.1em;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    overflow-x: auto;
+  }
+
+  .typeset :where(hr):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    border: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .typeset :where(table):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9em;
+    text-align: left;
+  }
+
+  .typeset :where(th, td):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    padding: 0.55em 0.75em;
+    border-top: 1px solid var(--border);
+  }
+
+  .typeset :where(thead th):not(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *) {
+    border-top: 0;
+    border-bottom: 1px solid var(--border);
+    font-weight: 600;
+    color: var(--foreground);
+  }
+
+  .typeset-scroll {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .typeset-scroll > table {
+    margin-block-start: 0;
+  }
+
+  .typeset-chat {
+    --typeset-leading: 1.6;
+    --typeset-flow: 1em;
+  }
+
+  .typeset-docs {
+    --typeset-size: 15px;
+    --typeset-leading: 1.75;
+    --typeset-flow: 1.5em;
+  }
+
+  .typeset-reading {
+    --typeset-font-body: Georgia, Cambria, "Times New Roman", serif;
+    --typeset-font-heading: Georgia, Cambria, "Times New Roman", serif;
+    --typeset-size: 18px;
+    --typeset-leading: 1.9;
+    --typeset-flow: 2em;
+  }
+
+  .typeset-compact {
+    --typeset-size: 14px;
+    --typeset-leading: 1.6;
+    --typeset-flow: 1em;
+  }
+
+  .typeset-large {
+    --typeset-size: 16px;
+    --typeset-leading: 2;
+    --typeset-flow: 2em;
+  }
+}

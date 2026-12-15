@@ -1,0 +1,46 @@
+export const CHAT_FORMAT_OPTIONS = [
+  'alpaca',
+  'baichuan',
+  'baichuan-2',
+  'chatglm3',
+  'chatml',
+  'chatml-function-calling',
+  'functionary',
+  'functionary-v1',
+  'functionary-v2',
+  'gemma',
+  'intel',
+  'llama-2',
+  'llama-3',
+  'mistral-instruct',
+  'mistrallite',
+  'oasst_llama',
+  'open-orca',
+  'openbuddy',
+  'openchat',
+  'phind',
+  'pygmalion',
+  'qwen',
+  'redpajama-incite',
+  'saiga',
+  'snoozy',
+  'vicuna',
+  'zephyr',
+]
+
+export const KV_CACHE_TYPES = [
+  { value: '0', label: 'F32 (0)' },
+  { value: '1', label: 'F16 (1)' },
+  { value: '2', label: 'Q4_0 (2)' },
+  { value: '3', label: 'Q4_1 (3)' },
+  { value: '6', label: 'Q5_0 (6)' },
+  { value: '7', label: 'Q5_1 (7)' },
+  { value: '8', label: 'Q8_0 (8)' },
+  { value: '30', label: 'BF16 (30)' },
+]
+
+export const MIROSTAT_MODE_OPTIONS = [
+  { value: '0', label: '0 — Nonaktif (Off)' },
+  { value: '1', label: '1 — Mirostat v1' },
+  { value: '2', label: '2 — Mirostat v2' },
+]

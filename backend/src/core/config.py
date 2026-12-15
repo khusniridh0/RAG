@@ -1,0 +1,224 @@
+import sys
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _must_not_be_blank(value: str) -> str:
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError("must not be blank")
+    return cleaned
+
+
+class AppSection(BaseModel):
+    name: str
+    version: str
+    description: str
+
+    @field_validator("name", "version", "description")
+    @classmethod
+    def validate_non_blank(cls, value: str) -> str:
+        return _must_not_be_blank(value)
+
+
+class LoggingSection(BaseModel):
+    level: str
+    file: str
+
+    @field_validator("level", "file")
+    @classmethod
+    def validate_non_blank(cls, value: str) -> str:
+        return _must_not_be_blank(value)
+
+
+class DefaultWorkspaceSection(BaseModel):
+    name: str
+    icon: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        return _must_not_be_blank(value)
+
+
+class WorkspaceSection(BaseModel):
+    default: DefaultWorkspaceSection
+
+
+class CorsSection(BaseModel):
+    allowed_origins: list[str]
+    allow_credentials: bool
+    allow_methods: list[str]
+    allow_headers: list[str]
+
+
+class ModelDefaultsSection(BaseModel):
+    n_ctx: int
+    n_gpu_layers: int
+    n_threads: int | None
+    n_batch: int
+    flash_attn: bool
+    use_mmap: bool
+    use_mlock: bool
+    chat_format: str | None
+    rope_freq_base: float
+    rope_freq_scale: float
+    type_k: int | None
+    type_v: int | None
+    temperature: float
+    top_p: float
+    top_k: int
+    min_p: float
+    repeat_penalty: float
+    presence_penalty: float
+    frequency_penalty: float
+    max_tokens: int | None
+    seed: int | None
+    typical_p: float
+    tfs_z: float
+    mirostat_mode: int
+    mirostat_tau: float
+    mirostat_eta: float
+    stop: list[str]
+    system_prompt: str | None
+
+
+class ModelsSection(BaseModel):
+    storage_dir: str
+    max_file_size_mb: int = Field(..., gt=0)
+    defaults: ModelDefaultsSection
+
+    @field_validator("storage_dir")
+    @classmethod
+    def validate_storage_dir(cls, value: str) -> str:
+        return _must_not_be_blank(value)
+
+
+class DocumentsSection(BaseModel):
+    storage_dir: str
+    temp_dir: str
+    max_file_size_mb: int = Field(..., gt=0)
+    default_output_format: Literal["md", "txt"]
+
+    @field_validator("storage_dir", "temp_dir")
+    @classmethod
+    def validate_dirs(cls, value: str) -> str:
+        return _must_not_be_blank(value)
+
+
+class YamlConfig(BaseModel):
+    app: AppSection
+    logging: LoggingSection
+    workspace: WorkspaceSection
+    cors: CorsSection
+    models: ModelsSection
+    documents: DocumentsSection
+
+
+class EnvCredentials(BaseSettings):
+    database_url: str
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    @field_validator("database_url")
+    @classmethod
+    def validate_database_url(cls, value: str) -> str:
+        return _must_not_be_blank(value)
+
+
+class Settings(BaseModel):
+    app_name: str
+    app_version: str
+    app_description: str
+    database_url: str
+    log_level: str
+    log_file: str
+    default_workspace_name: str
+    default_workspace_icon: str | None
+    cors_allowed_origins: list[str]
+    cors_allow_credentials: bool
+    cors_allow_methods: list[str]
+    cors_allow_headers: list[str]
+    model_storage_dir: str
+    model_max_file_size_mb: int
+    model_defaults: ModelDefaultsSection
+    document_storage_dir: str
+    document_temp_dir: str
+    document_max_file_size_mb: int
+    document_default_output_format: Literal["md", "txt"]
+
+
+def _load_yaml_config(config_path: Path) -> YamlConfig:
+    if not config_path.exists():
+        print(
+            "\n[CONFIG ERROR] Aplikasi gagal dijalankan karena file konfigurasi "
+            f"tidak ditemukan: {config_path}\n",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
+
+    try:
+        raw: Any = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+        return YamlConfig.model_validate(raw)
+    except (yaml.YAMLError, ValidationError) as exc:
+        print(
+            "\n[CONFIG ERROR] Konfigurasi pada config.yaml tidak valid:\n"
+            f"  {exc}\n",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from exc
+
+
+def load_settings(config_path: str | Path = "config.yaml") -> Settings:
+    """Load non-secret settings from config.yaml and credentials from .env."""
+    yaml_cfg = _load_yaml_config(Path(config_path))
+
+    try:
+        env_creds = EnvCredentials()
+    except ValidationError as exc:
+        missing_or_invalid = [
+            ".".join(str(part) for part in err["loc"]).upper()
+            for err in exc.errors()
+        ]
+        print(
+            "\n[CONFIG ERROR] Aplikasi gagal dijalankan karena credential "
+            "di .env belum di-set atau tidak valid:\n"
+            f"  - Variabel bermasalah: {', '.join(missing_or_invalid)}\n"
+            "  - Solusi: Silakan isi variabel tersebut di file .env "
+            "(lihat .env.example sebagai referensi).\n",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from exc
+
+    return Settings(
+        app_name=yaml_cfg.app.name,
+        app_version=yaml_cfg.app.version,
+        app_description=yaml_cfg.app.description,
+        database_url=env_creds.database_url,
+        log_level=yaml_cfg.logging.level,
+        log_file=yaml_cfg.logging.file,
+        default_workspace_name=yaml_cfg.workspace.default.name,
+        default_workspace_icon=yaml_cfg.workspace.default.icon,
+        cors_allowed_origins=yaml_cfg.cors.allowed_origins,
+        cors_allow_credentials=yaml_cfg.cors.allow_credentials,
+        cors_allow_methods=yaml_cfg.cors.allow_methods,
+        cors_allow_headers=yaml_cfg.cors.allow_headers,
+        model_storage_dir=yaml_cfg.models.storage_dir,
+        model_max_file_size_mb=yaml_cfg.models.max_file_size_mb,
+        model_defaults=yaml_cfg.models.defaults,
+        document_storage_dir=yaml_cfg.documents.storage_dir,
+        document_temp_dir=yaml_cfg.documents.temp_dir,
+        document_max_file_size_mb=yaml_cfg.documents.max_file_size_mb,
+        document_default_output_format=yaml_cfg.documents.default_output_format,
+    )
+
+
+settings = load_settings()

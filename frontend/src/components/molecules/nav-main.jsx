@@ -69,18 +69,23 @@ export function NavMain({ documents: propDocuments }) {
 
   const hasExistingCategories = existingCategories.length > 0
 
+  const effectiveCategory = hasExistingCategories
+    ? category || existingCategories[0]
+    : ''
+
   const categories = useMemo(
     () => (hasExistingCategories ? [...existingCategories, 'Other'] : []),
     [existingCategories, hasExistingCategories]
   )
 
   const resolvedCategoryName =
-    !hasExistingCategories || category === 'Other'
+    !hasExistingCategories || effectiveCategory === 'Other'
       ? otherCategory?.trim()
-      : category
+      : effectiveCategory
 
   const isCategoryValid = hasExistingCategories
-    ? Boolean(category) && (category !== 'Other' || Boolean(otherCategory?.trim()))
+    ? Boolean(effectiveCategory) &&
+      (effectiveCategory !== 'Other' || Boolean(otherCategory?.trim()))
     : Boolean(otherCategory?.trim())
 
   const handleCategoryChange = (val) => {
@@ -201,7 +206,7 @@ export function NavMain({ documents: propDocuments }) {
                   <Combobox
                     id="upload-category"
                     items={categories}
-                    value={category || null}
+                    value={effectiveCategory || null}
                     onValueChange={handleCategoryChange}
                   >
                     <ComboboxTrigger
@@ -213,7 +218,17 @@ export function NavMain({ documents: propDocuments }) {
                       }
                     >
                       <ComboboxValue placeholder="Pilih kategori...">
-                        {(val) => (val === 'Other' ? 'Lainnya' : val)}
+                        {(val) =>
+                          !val ? (
+                            <span className="text-muted-foreground">
+                              Pilih kategori...
+                            </span>
+                          ) : val === 'Other' ? (
+                            'Lainnya'
+                          ) : (
+                            val
+                          )
+                        }
                       </ComboboxValue>
                     </ComboboxTrigger>
                     <ComboboxContent className="min-w-(--anchor-width)">
@@ -231,7 +246,7 @@ export function NavMain({ documents: propDocuments }) {
                 </Field>
               ) : null}
 
-              {(!hasExistingCategories || category === 'Other') && (
+              {(!hasExistingCategories || effectiveCategory === 'Other') && (
                 <Field>
                   <Label htmlFor="other-category">Nama Kategori Baru</Label>
                   <Input
@@ -255,7 +270,7 @@ export function NavMain({ documents: propDocuments }) {
                   setFiles={handleFileChange}
                   accept=".pdf"
                   multiple
-                  maxFiles={10}
+                  maxFiles={50}
                   maxSizeMb={50}
                   isLoading={isUploading}
                   uploadProgressMap={uploadProgressMap}

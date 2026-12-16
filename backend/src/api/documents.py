@@ -2,7 +2,6 @@ from typing import Annotated
 
 from fastapi import (
     APIRouter,
-    BackgroundTasks,
     Depends,
     File,
     Form,
@@ -52,7 +51,7 @@ router = APIRouter(prefix="/documents", tags=["Documents"])
         404: {"model": APIResponse[None], "description": "No active workspace found"},
         409: {
             "model": APIResponse[None],
-            "description": "Document name already exists in workspace",
+            "description": "Document name or identical PDF file already exists in workspace",
         },
         413: {
             "model": APIResponse[None],
@@ -61,7 +60,6 @@ router = APIRouter(prefix="/documents", tags=["Documents"])
     },
 )
 def upload_document(
-    background_tasks: BackgroundTasks,
     file: Annotated[UploadFile, File(description="PDF file (.pdf)")],
     name: Annotated[
         str | None,
@@ -83,7 +81,6 @@ def upload_document(
         name=name,
         category=category,
         output_format=output_format,
-        background_tasks=background_tasks,
     )
     return APIResponse.ok(
         message="Document uploaded and queued for extraction",
@@ -279,7 +276,7 @@ def get_document_content(
         404: {"model": APIResponse[None], "description": "Document not found in active workspace"},
         409: {
             "model": APIResponse[None],
-            "description": "Document name already exists in workspace",
+            "description": "Document name or identical PDF file already exists in workspace",
         },
     },
 )

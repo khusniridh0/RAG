@@ -1,13 +1,15 @@
 import asyncio
 import contextlib
+import hashlib
 import logging
 import threading
 import uuid
 from collections.abc import AsyncIterator, Callable
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from fastapi import BackgroundTasks, HTTPException, Request, UploadFile, status
+from fastapi import HTTPException, Request, UploadFile, status
 from sqlalchemy import ColumnElement, case, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -76,6 +78,57 @@ class DocumentProgressBroker:
 progress_broker = DocumentProgressBroker()
 
 
+class DocumentExtractionQueue:
+    """Bounded FIFO worker pool preventing parallel Docling OOM crashes."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._executor: ThreadPoolExecutor | None = None
+        self._pending: set[Future[None]] = set()
+
+    def _get_executor_unlocked(self) -> ThreadPoolExecutor:
+        if self._executor is None:
+            self._executor = ThreadPoolExecutor(
+                max_workers=settings.document_max_concurrent_jobs,
+                thread_name_prefix="docling-worker",
+            )
+        return self._executor
+
+    def submit(
+        self,
+        fn: Callable[..., None],
+        *args: Any,
+    ) -> Future[None]:
+        with self._lock:
+            executor = self._get_executor_unlocked()
+            future = executor.submit(fn, *args)
+            self._pending.add(future)
+            future.add_done_callback(self._on_done)
+            return future
+
+    def _on_done(self, future: Future[None]) -> None:
+        with self._lock:
+            self._pending.discard(future)
+
+    def wait_all(self, timeout: float = 10.0) -> None:
+        with self._lock:
+            pending = list(self._pending)
+        if pending:
+            wait(pending, timeout=timeout)
+
+    def shutdown(self, wait_for_running: bool = False, **kwargs: Any) -> None:
+        should_wait = bool(kwargs.get("wait", wait_for_running))
+        with self._lock:
+            executor = self._executor
+            self._executor = None
+            self._pending.clear()
+        if executor is not None:
+            executor.shutdown(wait=should_wait)
+
+
+extraction_queue = DocumentExtractionQueue()
+
+
 def _remove_file_if_exists(file_path: str | Path | None) -> None:
     if file_path:
         Path(file_path).unlink(missing_ok=True)
@@ -96,16 +149,36 @@ def _ensure_unique_document_name(
     if db.scalar(stmt) is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Document with name '{name}' already exists in this workspace",
+            detail=f"Dokumen dengan nama '{name}' sudah ada di workspace ini",
         )
 
 
-def _save_temp_pdf(file: UploadFile, document_id: str) -> tuple[str, Path, int]:
+def _ensure_unique_document_hash(
+    db: Session,
+    workspace_id: str,
+    file_hash: str,
+) -> None:
+    stmt = select(Document).where(
+        Document.workspace_id == workspace_id,
+        Document.file_hash == file_hash,
+    )
+    existing = db.scalar(stmt)
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"File PDF dengan isi yang sama sudah ada di workspace ini "
+                f"dengan nama '{existing.name}'"
+            ),
+        )
+
+
+def _save_temp_pdf(file: UploadFile, document_id: str) -> tuple[str, Path, int, str]:
     original_name = Path(file.filename or "").name
     if not original_name.lower().endswith(".pdf"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Only .pdf files are allowed",
+            detail="Hanya file .pdf yang diperbolehkan",
         )
 
     temp_dir = Path(settings.document_temp_dir)
@@ -115,6 +188,7 @@ def _save_temp_pdf(file: UploadFile, document_id: str) -> tuple[str, Path, int]:
     max_bytes = settings.document_max_file_size_mb * 1024 * 1024
     total_bytes = 0
     header = b""
+    hasher = hashlib.sha256()
 
     try:
         file.file.seek(0)
@@ -126,7 +200,7 @@ def _save_temp_pdf(file: UploadFile, document_id: str) -> tuple[str, Path, int]:
                     if len(header) == len(PDF_MAGIC) and header != PDF_MAGIC:
                         raise HTTPException(
                             status_code=status.HTTP_400_BAD_REQUEST,
-                            detail="Invalid PDF file: missing %PDF- header",
+                            detail="File PDF tidak valid: header %PDF- tidak ditemukan",
                         )
 
                 total_bytes += len(chunk)
@@ -134,27 +208,28 @@ def _save_temp_pdf(file: UploadFile, document_id: str) -> tuple[str, Path, int]:
                     raise HTTPException(
                         status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                         detail=(
-                            f"File exceeds maximum allowed size of "
+                            f"Ukuran file melebihi batas maksimal "
                             f"{settings.document_max_file_size_mb} MB"
                         ),
                     )
+                hasher.update(chunk)
                 out.write(chunk)
 
         if total_bytes == 0:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Uploaded PDF file is empty",
+                detail="File PDF yang di-upload kosong",
             )
         if len(header) < len(PDF_MAGIC) or header != PDF_MAGIC:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid PDF file: missing %PDF- header",
+                detail="File PDF tidak valid: header %PDF- tidak ditemukan",
             )
     except Exception:
         _remove_file_if_exists(temp_path)
         raise
 
-    return original_name, temp_path, total_bytes
+    return original_name, temp_path, total_bytes, hasher.hexdigest()
 
 
 def _update_doc_progress(
@@ -228,8 +303,22 @@ def process_document_extraction(
             _remove_file_if_exists(pdf_path)
 
 
+def _cleanup_stale_temp_files() -> int:
+    temp_dir = Path(settings.document_temp_dir)
+    if not temp_dir.is_dir():
+        return 0
+    removed = 0
+    for item in temp_dir.iterdir():
+        if item.is_file():
+            item.unlink(missing_ok=True)
+            removed += 1
+    if removed > 0:
+        logger.info("Removed %d stale temp file(s) from %s", removed, temp_dir)
+    return removed
+
+
 def fail_interrupted_documents(db: Session | None = None) -> int:
-    """Mark any stale pending/processing documents as failed on backend startup."""
+    """Mark stale pending/processing documents failed and clean temp PDFs on startup."""
     own_session = db is None
     session = db if db is not None else SessionLocal()
     try:
@@ -245,6 +334,7 @@ def fail_interrupted_documents(db: Session | None = None) -> int:
         count = int(getattr(result, "rowcount", 0) or 0)
         if count > 0:
             logger.warning("Marked %d interrupted document(s) as failed", count)
+        _cleanup_stale_temp_files()
         return count
     finally:
         if own_session:
@@ -258,7 +348,6 @@ def upload_document(
     name: str | None,
     category: str | None,
     output_format: str | None,
-    background_tasks: BackgroundTasks,
 ) -> Document:
     active_ws = workspace_service.get_active_workspace(db)
     doc_id = str(uuid.uuid4())
@@ -267,42 +356,49 @@ def upload_document(
     if raw_format not in ("md", "txt"):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="output_format must be 'md' or 'txt'",
+            detail="Format output harus 'md' atau 'txt'",
         )
 
     cleaned_category = normalize_optional_category(category)
     if cleaned_category is not None and len(cleaned_category) > 100:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Category must be at most 100 characters",
+            detail="Kategori maksimal 100 karakter",
         )
 
-    original_name, temp_pdf_path, source_size = _save_temp_pdf(file, doc_id)
+    raw_original_name = Path(file.filename or "").name
+    if not raw_original_name.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Hanya file .pdf yang diperbolehkan",
+        )
 
     try:
-        raw_name = name if name is not None else Path(original_name).stem
-        cleaned_name = strip_non_blank(raw_name, "Document name")
+        raw_name = name if name is not None else Path(raw_original_name).stem
+        cleaned_name = strip_non_blank(raw_name, "Nama dokumen")
     except ValueError as exc:
-        _remove_file_if_exists(temp_pdf_path)
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
 
     if len(cleaned_name) > 255:
-        _remove_file_if_exists(temp_pdf_path)
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Document name must be at most 255 characters",
+            detail="Nama dokumen maksimal 255 karakter",
         )
 
+    _ensure_unique_document_name(db, active_ws.id, cleaned_name)
+    original_name, temp_pdf_path, source_size, file_hash = _save_temp_pdf(file, doc_id)
+
     try:
-        _ensure_unique_document_name(db, active_ws.id, cleaned_name)
+        _ensure_unique_document_hash(db, active_ws.id, file_hash)
         doc = Document(
             id=doc_id,
             workspace_id=active_ws.id,
             name=cleaned_name,
             original_file_name=original_name,
+            file_hash=file_hash,
             category=cleaned_category,
             output_format=raw_format,
             source_size_bytes=source_size,
@@ -320,7 +416,7 @@ def upload_document(
     progress_broker.publish(doc)
     bind = db.get_bind()
     bg_session_factory = sessionmaker(autocommit=False, autoflush=False, bind=bind)
-    background_tasks.add_task(
+    extraction_queue.submit(
         process_document_extraction,
         doc.id,
         str(temp_pdf_path),
@@ -454,7 +550,7 @@ def get_document(db: Session, document_id: str) -> Document:
     if doc is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document not found in the active workspace",
+            detail="Dokumen tidak ditemukan di workspace aktif",
         )
     return doc
 
@@ -464,13 +560,13 @@ def get_document_content(db: Session, document_id: str) -> DocumentContentRespon
     if doc.status != "completed" or not doc.text_file_path:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Document text is not ready yet (current status: {doc.status})",
+            detail=f"Teks dokumen belum siap (status saat ini: {doc.status})",
         )
     text_path = Path(doc.text_file_path)
     if not text_path.is_file():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Extracted document file not found on disk",
+            detail="File hasil ekstraksi dokumen tidak ditemukan di disk",
         )
     return DocumentContentResponse(
         id=doc.id,
@@ -499,7 +595,7 @@ def delete_document(db: Session, document_id: str) -> None:
     if doc.status in ("pending", "processing"):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Cannot delete document while extraction is still in progress",
+            detail="Dokumen tidak bisa dihapus saat proses ekstraksi masih berjalan",
         )
     text_path = doc.text_file_path
     db.delete(doc)

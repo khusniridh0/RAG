@@ -1,6 +1,8 @@
 import io
 import json
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -31,6 +33,8 @@ class DocumentCRUDTests(BaseAPITestCase):
         self._patch_tmp.start()
 
     def tearDown(self) -> None:
+        document_service.extraction_queue.wait_all(timeout=5.0)
+        document_service.extraction_queue.shutdown(wait=True)
         self._patch_tmp.stop()
         self._patch_docs.stop()
         self._tmp_dir.cleanup()
@@ -102,6 +106,7 @@ class DocumentCRUDTests(BaseAPITestCase):
             )
             self.assertEqual(res1.status_code, 201)
             doc1_id = res1.json()["data"]["id"]
+            document_service.extraction_queue.wait_all(timeout=5.0)
             self.assertEqual(mock_extract.call_count, 1)
 
         # Temp PDF must be deleted; only .md remains
@@ -127,11 +132,23 @@ class DocumentCRUDTests(BaseAPITestCase):
         dup = self.client.post(
             "/api/documents/",
             data={"name": "Q1_REPORT"},
-            files={"file": ("other.pdf", _fake_pdf(), "application/pdf")},
+            files={"file": ("other.pdf", _fake_pdf(b"different"), "application/pdf")},
         )
         self.assertEqual(dup.status_code, 409)
+        self.assertEqual(dup.json()["status"], "error")
 
-        # Upload second document as .txt with custom name & category
+        # Duplicate PDF content under a different name in same workspace -> 409
+        dup_content = self.client.post(
+            "/api/documents/",
+            data={"name": "Renamed Copy"},
+            files={"file": ("renamed.pdf", _fake_pdf(), "application/pdf")},
+        )
+        self.assertEqual(dup_content.status_code, 409)
+        self.assertEqual(dup_content.json()["status"], "error")
+        self.assertIn("q1_report", dup_content.json()["message"])
+        self.assertEqual(list(Path(self._tmp_dir.name).iterdir()), [])
+
+        # Upload second document (distinct content) as .txt with custom name & category
         with patch(
             "src.services.document_service.extract_pdf_text",
             return_value=extracted_txt,
@@ -139,10 +156,11 @@ class DocumentCRUDTests(BaseAPITestCase):
             res2 = self.client.post(
                 "/api/documents/",
                 data={"name": "HR Handbook", "category": "HR", "output_format": "txt"},
-                files={"file": ("handbook.pdf", _fake_pdf(), "application/pdf")},
+                files={"file": ("handbook.pdf", _fake_pdf(b"hr-pdf"), "application/pdf")},
             )
             self.assertEqual(res2.status_code, 201)
             doc2_id = res2.json()["data"]["id"]
+            document_service.extraction_queue.wait_all(timeout=5.0)
 
         doc2 = self.client.get(f"/api/documents/{doc2_id}").json()["data"]
         self.assertEqual(doc2["output_format"], "txt")
@@ -222,6 +240,7 @@ class DocumentCRUDTests(BaseAPITestCase):
                 data={"name": "q1_report"},
                 files={"file": ("q1.pdf", _fake_pdf(), "application/pdf")},
             ).json()["data"]["id"]
+            document_service.extraction_queue.wait_all(timeout=5.0)
         doc_b_path = Path(
             self.client.get(f"/api/documents/{doc_b_id}").json()["data"]["text_file_path"]
         )
@@ -259,6 +278,7 @@ class DocumentCRUDTests(BaseAPITestCase):
             )
             self.assertEqual(res.status_code, 201)
             doc_id = res.json()["data"]["id"]
+            document_service.extraction_queue.wait_all(timeout=5.0)
 
         # Temp PDF deleted, status is failed, no text file left on disk
         self.assertEqual(list(Path(self._tmp_dir.name).iterdir()), [])
@@ -268,7 +288,10 @@ class DocumentCRUDTests(BaseAPITestCase):
         self.assertIn("Corrupted PDF stream", failed["error_message"])
         self.assertEqual(self.client.get(f"/api/documents/{doc_id}/content").status_code, 409)
 
-        # Simulate stale pending/processing rows interrupted by restart
+        # Simulate stale pending/processing rows and orphan temp PDF interrupted by restart
+        orphan_tmp = Path(self._tmp_dir.name) / "orphan.pdf"
+        orphan_tmp.write_bytes(b"%PDF-stale")
+
         with self._SessionLocal() as db:
             stale = Document(
                 workspace_id=ws_id,
@@ -286,11 +309,63 @@ class DocumentCRUDTests(BaseAPITestCase):
             count = document_service.fail_interrupted_documents(db)
             self.assertEqual(count, 1)
 
+        self.assertFalse(orphan_tmp.exists())
+
         stale_after = self.client.get(f"/api/documents/{stale_id}").json()["data"]
         self.assertEqual(stale_after["status"], "failed")
         self.assertEqual(
             stale_after["error_message"], "Processing interrupted by server restart"
         )
+
+    def test_bounded_queue_processes_multiple_uploads_sequentially(self) -> None:
+        self._create_workspace("Batch WS")
+        document_service.extraction_queue.shutdown(wait=True)
+
+        active_workers = 0
+        max_seen_workers = 0
+        counter_lock = threading.Lock()
+
+        def slow_extract(_path: Path, output_format: str = "md") -> ExtractedDocument:
+            nonlocal active_workers, max_seen_workers
+            with counter_lock:
+                active_workers += 1
+                max_seen_workers = max(max_seen_workers, active_workers)
+            time.sleep(0.03)
+            with counter_lock:
+                active_workers -= 1
+            return ExtractedDocument(text=f"Content ({output_format})", page_count=1)
+
+        with (
+            patch.object(settings, "document_max_concurrent_jobs", 1),
+            patch(
+                "src.services.document_service.extract_pdf_text",
+                side_effect=slow_extract,
+            ),
+        ):
+            ids: list[str] = []
+            for idx in range(4):
+                res = self.client.post(
+                    "/api/documents/",
+                    data={"name": f"Batch Doc {idx}"},
+                    files={
+                        "file": (
+                            f"doc_{idx}.pdf",
+                            _fake_pdf(f"batch-{idx}".encode()),
+                            "application/pdf",
+                        )
+                    },
+                )
+                self.assertEqual(res.status_code, 201)
+                ids.append(str(res.json()["data"]["id"]))
+
+            document_service.extraction_queue.wait_all(timeout=5.0)
+
+        self.assertEqual(max_seen_workers, 1)
+        self.assertEqual(list(Path(self._tmp_dir.name).iterdir()), [])
+        for doc_id in ids:
+            doc = self.client.get(f"/api/documents/{doc_id}").json()["data"]
+            self.assertEqual(doc["status"], "completed")
+            self.assertEqual(doc["progress"], 100)
 
 
 if __name__ == "__main__":

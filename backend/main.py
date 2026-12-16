@@ -49,6 +49,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        document_service.extraction_queue.shutdown(wait=False)
         model_loader.unload()
 
 

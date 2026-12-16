@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from src.core.config import settings
+
 if TYPE_CHECKING:
     from docling.document_converter import DocumentConverter
 
@@ -22,9 +24,29 @@ def _get_converter() -> "DocumentConverter":
     global _converter
     with _converter_lock:
         if _converter is None:
-            from docling.document_converter import DocumentConverter
+            from docling.datamodel.accelerator_options import (
+                AcceleratorDevice,
+                AcceleratorOptions,
+            )
+            from docling.datamodel.base_models import InputFormat
+            from docling.datamodel.pipeline_options import PdfPipelineOptions
+            from docling.document_converter import DocumentConverter, PdfFormatOption
 
-            _converter = DocumentConverter()
+            device_map = {
+                "cpu": AcceleratorDevice.CPU,
+                "cuda": AcceleratorDevice.CUDA,
+                "auto": AcceleratorDevice.AUTO,
+            }
+            accel = AcceleratorOptions(
+                num_threads=settings.document_docling_num_threads,
+                device=device_map[settings.document_docling_device],
+            )
+            pdf_options = PdfPipelineOptions(accelerator_options=accel)
+            _converter = DocumentConverter(
+                format_options={
+                    InputFormat.PDF: PdfFormatOption(pipeline_options=pdf_options)
+                }
+            )
         return _converter
 
 

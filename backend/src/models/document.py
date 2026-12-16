@@ -8,6 +8,9 @@ class Document(TimestampUUIDMixin, Base):
     __tablename__ = "documents"
     __table_args__ = (
         UniqueConstraint("workspace_id", "name", name="uq_documents_workspace_name"),
+        UniqueConstraint(
+            "workspace_id", "file_hash", name="uq_documents_workspace_file_hash"
+        ),
     )
 
     workspace_id: Mapped[str] = mapped_column(
@@ -18,6 +21,7 @@ class Document(TimestampUUIDMixin, Base):
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     original_file_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    file_hash: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
     category: Mapped[str | None] = mapped_column(String(100), index=True, nullable=True)
     output_format: Mapped[str] = mapped_column(String(10), nullable=False)
     text_file_path: Mapped[str | None] = mapped_column(String(500), nullable=True)

@@ -70,7 +70,7 @@ All endpoints use a consistent envelope: `{"status": "ok" | "error", "message": 
 - `DELETE /api/models/{model_id}` — Unload (if loaded), delete model record, and remove `.gguf` file from disk
 
 ### Documents (PDF Extraction to `.md` / `.txt`, Scoped to Active Workspace)
-- `POST /api/documents/` — Upload `.pdf` (`multipart/form-data`: `file` required; optional `name`, `category`, `output_format` `'md'|'txt'`). Extracts text via Docling in background, saves only `.md`/`.txt`, and removes temporary `.pdf`
+- `POST /api/documents/` — Upload `.pdf` (`multipart/form-data`: `file` required; optional `name`, `category`, `output_format` `'md'|'txt'`). Queued via a bounded FIFO worker pool (`max_concurrent_jobs`), extracts text via Docling (configured for CPU by default to protect GPU VRAM), saves only `.md`/`.txt`, and removes temporary `.pdf`
 - `GET /api/documents/` — List documents in the active workspace (`skip`, `limit`, `search`, `category`, `status`, `is_active`)
 - `GET /api/documents/categories` — List distinct categories in the active workspace
 - `PUT /api/documents/categories/rename` — Rename a category across documents in the active workspace (`old_name`, `new_name`)

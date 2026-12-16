@@ -8,6 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { FormattedMessage } from '@/components/molecules/formatted-message'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -134,6 +135,7 @@ export function NavDocuments({ documents: propDocuments }) {
     isLoading: false,
     error: null,
     copied: false,
+    showRaw: false,
   })
 
   const [renameCategoryModal, setRenameCategoryModal] = useState({
@@ -365,6 +367,7 @@ export function NavDocuments({ documents: propDocuments }) {
       isLoading: true,
       error: null,
       copied: false,
+      showRaw: false,
     })
 
     try {
@@ -948,8 +951,8 @@ export function NavDocuments({ documents: propDocuments }) {
           }))
         }
       >
-        <DialogContent className="sm:max-w-3xl">
-          <DialogHeader>
+        <DialogContent className="min-w-0 sm:max-w-3xl">
+          <DialogHeader className="min-w-0">
             <div className="flex items-center justify-between gap-2 pr-8">
               <DialogTitle className="flex min-w-0 items-center gap-2">
                 <span className="truncate">
@@ -964,31 +967,52 @@ export function NavDocuments({ documents: propDocuments }) {
                   )}
               </DialogTitle>
               {contentModal.data?.content && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 shrink-0 gap-1.5 text-xs"
-                  onClick={() => {
-                    navigator.clipboard.writeText(contentModal.data.content)
-                    setContentModal((prev) => ({ ...prev, copied: true }))
-                    setTimeout(() => {
-                      setContentModal((prev) => ({ ...prev, copied: false }))
-                    }, 1500)
-                  }}
-                >
-                  {contentModal.copied ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-500" />
-                      Tersalin
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      Salin Teks
-                    </>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {(contentModal.data?.output_format ||
+                    contentModal.doc?.output_format ||
+                    'md'
+                  ).toLowerCase() === 'md' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-xs"
+                      onClick={() =>
+                        setContentModal((prev) => ({
+                          ...prev,
+                          showRaw: !prev.showRaw,
+                        }))
+                      }
+                    >
+                      {contentModal.showRaw ? 'Preview' : 'Raw'}
+                    </Button>
                   )}
-                </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 shrink-0 gap-1.5 text-xs"
+                    onClick={() => {
+                      navigator.clipboard.writeText(contentModal.data.content)
+                      setContentModal((prev) => ({ ...prev, copied: true }))
+                      setTimeout(() => {
+                        setContentModal((prev) => ({ ...prev, copied: false }))
+                      }, 1500)
+                    }}
+                  >
+                    {contentModal.copied ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        Tersalin
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        Salin Teks
+                      </>
+                    )}
+                  </Button>
+                </div>
               )}
             </div>
             <DialogDescription>
@@ -1006,10 +1030,34 @@ export function NavDocuments({ documents: propDocuments }) {
               {contentModal.error}
             </div>
           ) : (
-            <ScrollArea className="h-[60vh] rounded-md border bg-muted/20 p-4">
-              <pre className="font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-foreground">
-                {contentModal.data?.content || 'Konten dokumen kosong.'}
-              </pre>
+            <ScrollArea className="h-[60vh] w-full min-w-0 overflow-hidden">
+              <div className="w-full min-w-0 py-1 pr-3">
+                {contentModal.data?.content ? (
+                  !contentModal.showRaw &&
+                  (
+                    contentModal.data?.output_format ||
+                    contentModal.doc?.output_format ||
+                    'md'
+                  ).toLowerCase() === 'md' ? (
+                    <div className="typeset typeset-compact w-full min-w-0">
+                      <FormattedMessage
+                        text={contentModal.data.content}
+                        enableCitations={false}
+                        stripComments
+                        plainQuotes
+                      />
+                    </div>
+                  ) : (
+                    <pre className="w-full min-w-0 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere text-foreground">
+                      {contentModal.data.content}
+                    </pre>
+                  )
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Konten dokumen kosong.
+                  </p>
+                )}
+              </div>
             </ScrollArea>
           )}
         </DialogContent>

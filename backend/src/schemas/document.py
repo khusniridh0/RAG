@@ -64,6 +64,7 @@ class DocumentResponse(BaseResourceResponse):
     workspace_id: str
     name: str
     original_file_name: str
+    file_hash: str | None = None
     category: str | None
     output_format: str
     text_file_path: str | None

@@ -2,7 +2,13 @@ import { useState } from 'react'
 import { Check, Copy, Quote } from 'lucide-react'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
 
-const _renderInline = ({ str, sources, setReference, setActiveCitation }) => {
+const _renderInline = ({
+  str,
+  sources,
+  setReference,
+  setActiveCitation,
+  enableCitations = true,
+}) => {
   if (!str) return null
 
   const parts = str.split(
@@ -54,7 +60,7 @@ const _renderInline = ({ str, sources, setReference, setActiveCitation }) => {
       )
     }
 
-    if (/^\[\d+\]$/.test(part)) {
+    if (enableCitations && /^\[\d+\]$/.test(part)) {
       const citeNum = parseInt(part.slice(1, -1), 10)
       const citation =
         sources?.find((s) => s.index === citeNum) || sources?.[citeNum - 1]
@@ -97,7 +103,7 @@ function MessageCodeBlock({ code, language }) {
   }
 
   return (
-    <div className="relative my-2 overflow-hidden rounded-lg border border-border/60 bg-muted/50 font-mono text-xs">
+    <div className="not-typeset relative my-2 overflow-hidden rounded-lg border border-border/60 bg-muted/50 font-mono text-xs">
       <div className="flex items-center justify-between border-b border-border/40 bg-muted/80 px-3 py-1.5 text-muted-foreground select-none">
         <span className="font-mono text-[11px] font-medium lowercase">
           {language || 'code'}
@@ -127,7 +133,13 @@ function MessageCodeBlock({ code, language }) {
   )
 }
 
-function MessageTableBlock({ lines, sources, setReference, setActiveCitation }) {
+function MessageTableBlock({
+  lines,
+  sources,
+  setReference,
+  setActiveCitation,
+  enableCitations = true,
+}) {
   const rawRows = lines.map((line) => {
     let cleaned = line.trim()
     if (cleaned.startsWith('|')) cleaned = cleaned.replace(/^\|+/, '')
@@ -153,9 +165,9 @@ function MessageTableBlock({ lines, sources, setReference, setActiveCitation }) 
   )
 
   return (
-    <div className="my-2.5 overflow-x-auto rounded-lg border border-border/70 bg-card shadow-xs">
+    <div className="not-typeset my-2.5 overflow-x-auto rounded-lg border border-border/70 bg-card shadow-xs">
       <table className="w-full border-collapse text-left text-xs">
-        {headers && (
+        {headers && headers.some(Boolean) && (
           <thead className="border-b border-border/70 bg-muted/70 font-semibold text-foreground select-none">
             <tr>
               {headers.map((header, colIdx) => (
@@ -168,6 +180,7 @@ function MessageTableBlock({ lines, sources, setReference, setActiveCitation }) 
                     sources,
                     setReference,
                     setActiveCitation,
+                    enableCitations,
                   })}
                 </th>
               ))}
@@ -193,6 +206,7 @@ function MessageTableBlock({ lines, sources, setReference, setActiveCitation }) 
                       sources,
                       setReference,
                       setActiveCitation,
+                      enableCitations,
                     })}
                   </td>
                 )
@@ -214,8 +228,20 @@ const HEADING_CLASSES = {
   6: 'mt-2 mb-0.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground first:mt-0',
 }
 
-export function FormattedMessage({ text, sources, setReference, setActiveCitation }) {
+export function FormattedMessage({
+  text,
+  sources,
+  setReference,
+  setActiveCitation,
+  enableCitations = true,
+  stripComments = false,
+  plainQuotes = false,
+}) {
   if (!text) return null
+
+  const normalizedText = (
+    stripComments ? text.replace(/<!--[\s\S]*?-->/g, '') : text
+  ).replace(/\r\n/g, '\n')
 
   const isTableLine = (line) => {
     const trimmed = line.trim()
@@ -224,7 +250,7 @@ export function FormattedMessage({ text, sources, setReference, setActiveCitatio
     return false
   }
 
-  const segments = text.split(/(```[\s\S]*?```)/g)
+  const segments = normalizedText.split(/(```[\s\S]*?```)/g)
 
   return (
     <div className="space-y-2 text-sm leading-relaxed">
@@ -258,6 +284,7 @@ export function FormattedMessage({ text, sources, setReference, setActiveCitatio
                         sources,
                         setReference,
                         setActiveCitation,
+                        enableCitations,
                       })}
                     </p>
                   ))}
@@ -293,6 +320,7 @@ export function FormattedMessage({ text, sources, setReference, setActiveCitatio
                       sources={sources}
                       setReference={setReference}
                       setActiveCitation={setActiveCitation}
+                      enableCitations={enableCitations}
                     />
                   )
                 }
@@ -312,6 +340,7 @@ export function FormattedMessage({ text, sources, setReference, setActiveCitatio
                         sources,
                         setReference,
                         setActiveCitation,
+                        enableCitations,
                       })}
                     </Tag>
                   )
@@ -323,7 +352,10 @@ export function FormattedMessage({ text, sources, setReference, setActiveCitatio
 
                 if (
                   /^>\s?/.test(trimmed) ||
-                  (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length > 2)
+                  (!plainQuotes &&
+                    trimmed.startsWith('"') &&
+                    trimmed.endsWith('"') &&
+                    trimmed.length > 2)
                 ) {
                   const cleanLine = trimmed.startsWith('>')
                     ? trimmed.replace(/^>\s?/, '')
@@ -341,6 +373,7 @@ export function FormattedMessage({ text, sources, setReference, setActiveCitatio
                             sources,
                             setReference,
                             setActiveCitation,
+                            enableCitations,
                           })}
                         </span>
                       </div>
@@ -363,6 +396,7 @@ export function FormattedMessage({ text, sources, setReference, setActiveCitatio
                           sources,
                           setReference,
                           setActiveCitation,
+                          enableCitations,
                         })}
                       </div>
                     </div>
@@ -387,6 +421,7 @@ export function FormattedMessage({ text, sources, setReference, setActiveCitatio
                           sources,
                           setReference,
                           setActiveCitation,
+                          enableCitations,
                         })}
                       </div>
                     </div>
@@ -400,6 +435,7 @@ export function FormattedMessage({ text, sources, setReference, setActiveCitatio
                       sources,
                       setReference,
                       setActiveCitation,
+                      enableCitations,
                     })}
                   </p>
                 )

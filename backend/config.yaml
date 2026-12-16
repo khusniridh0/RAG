@@ -59,3 +59,6 @@ documents:
   temp_dir: "data/documents/tmp"
   max_file_size_mb: 50
   default_output_format: "md"
+  max_concurrent_jobs: 6
+  docling_device: "cpu"
+  docling_num_threads: 8

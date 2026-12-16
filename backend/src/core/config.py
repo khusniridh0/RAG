@@ -103,6 +103,9 @@ class DocumentsSection(BaseModel):
     temp_dir: str
     max_file_size_mb: int = Field(..., gt=0)
     default_output_format: Literal["md", "txt"]
+    max_concurrent_jobs: int = Field(..., ge=1, le=8)
+    docling_device: Literal["cpu", "cuda", "auto"]
+    docling_num_threads: int = Field(..., ge=1, le=64)
 
     @field_validator("storage_dir", "temp_dir")
     @classmethod
@@ -154,6 +157,9 @@ class Settings(BaseModel):
     document_temp_dir: str
     document_max_file_size_mb: int
     document_default_output_format: Literal["md", "txt"]
+    document_max_concurrent_jobs: int
+    document_docling_device: Literal["cpu", "cuda", "auto"]
+    document_docling_num_threads: int
 
 
 def _load_yaml_config(config_path: Path) -> YamlConfig:
@@ -182,7 +188,10 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
     yaml_cfg = _load_yaml_config(Path(config_path))
 
     try:
-        env_creds = EnvCredentials()
+        # Unpack empty dict[str, Any] so IDE type-checkers (Pylance/Pyright)
+        # do not flag env-populated BaseSettings fields as missing arguments.
+        empty_kwargs: dict[str, Any] = {}
+        env_creds = EnvCredentials(**empty_kwargs)
     except ValidationError as exc:
         missing_or_invalid = [
             ".".join(str(part) for part in err["loc"]).upper()
@@ -218,6 +227,9 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
         document_temp_dir=yaml_cfg.documents.temp_dir,
         document_max_file_size_mb=yaml_cfg.documents.max_file_size_mb,
         document_default_output_format=yaml_cfg.documents.default_output_format,
+        document_max_concurrent_jobs=yaml_cfg.documents.max_concurrent_jobs,
+        document_docling_device=yaml_cfg.documents.docling_device,
+        document_docling_num_threads=yaml_cfg.documents.docling_num_threads,
     )
 
 

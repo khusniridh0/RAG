@@ -279,7 +279,6 @@ export function DocumentProvider({ children }) {
           if (lastNotified !== newStatus) {
             if (newStatus === 'completed' || newStatus === 'ready') {
               notifiedStatusRef.current.set(targetId, newStatus)
-              toast.success(`Ekstraksi ${docName} selesai.`)
               fetchDocuments()
             } else if (newStatus === 'failed' || newStatus === 'error') {
               notifiedStatusRef.current.set(targetId, newStatus)

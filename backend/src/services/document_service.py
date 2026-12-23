@@ -28,8 +28,9 @@ from src.schemas.document import (
     UpdateDocumentSourcesStatusRequest,
     normalize_optional_category,
 )
-from src.services import workspace_service
+from src.services import retrieval_service, workspace_service
 from src.services.base import BaseCRUDService
+from src.vectordb.vector_store import vector_store
 
 logger = logging.getLogger(__name__)
 
@@ -281,12 +282,19 @@ def process_document_extraction(
             doc.page_count = extracted.page_count
             doc.char_count = len(extracted.text)
             doc.error_message = None
+            doc.index_status = "pending"
+            doc.index_error = None
             _update_doc_progress(db, doc, doc_status="completed", progress=100)
             logger.info(
                 "Processed document '%s' (%s) into %s",
                 doc.name,
                 doc.id,
                 saved_text_path,
+            )
+            retrieval_service.indexing_queue.submit(
+                retrieval_service.index_document_job,
+                doc.id,
+                session_factory,
             )
         except Exception as exc:
             db.rollback()
@@ -516,6 +524,17 @@ def update_document_sources_status(
         )
     db.commit()
 
+    indexed_rows = list(
+        db.execute(
+            select(Document.id, Document.is_active).where(
+                Document.workspace_id == active_ws.id,
+                Document.index_status == "indexed",
+            )
+        ).all()
+    )
+    for doc_id, is_active in indexed_rows:
+        vector_store.set_document_active(active_ws.id, str(doc_id), bool(is_active))
+
     active_ids = list(
         db.scalars(
             select(Document.id).where(
@@ -580,6 +599,7 @@ def update_document(
     db: Session, document_id: str, payload: DocumentUpdate
 ) -> Document:
     doc = get_document(db, document_id)
+    old_is_active = doc.is_active
     updates = payload.model_dump(exclude_unset=True)
 
     if "name" in updates and updates["name"] is not None:
@@ -587,7 +607,16 @@ def update_document(
             db, doc.workspace_id, updates["name"], exclude_id=doc.id
         )
 
-    return BaseCRUDService.apply_updates(db, doc, updates)
+    updated = BaseCRUDService.apply_updates(db, doc, updates)
+    if (
+        "is_active" in updates
+        and updated.is_active != old_is_active
+        and updated.index_status == "indexed"
+    ):
+        vector_store.set_document_active(
+            updated.workspace_id, updated.id, updated.is_active
+        )
+    return updated
 
 
 def delete_document(db: Session, document_id: str) -> None:
@@ -597,9 +626,17 @@ def delete_document(db: Session, document_id: str) -> None:
             status_code=status.HTTP_409_CONFLICT,
             detail="Dokumen tidak bisa dihapus saat proses ekstraksi masih berjalan",
         )
+    if doc.index_status == "indexing":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Dokumen tidak bisa dihapus saat proses indexing masih berjalan",
+        )
+    workspace_id = doc.workspace_id
+    doc_id = doc.id
     text_path = doc.text_file_path
     db.delete(doc)
     db.commit()
+    vector_store.delete_by_document(workspace_id, doc_id)
     _remove_file_if_exists(text_path)
 
 

@@ -1,4 +1,15 @@
-from sqlalchemy import BigInteger, Boolean, ForeignKey, Integer, String, Text, UniqueConstraint
+from datetime import datetime
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.core.database import Base, TimestampUUIDMixin
@@ -37,3 +48,15 @@ class Document(TimestampUUIDMixin, Base):
     )
     progress: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    index_status: Mapped[str] = mapped_column(
+        String(20),
+        index=True,
+        default="not_indexed",
+        server_default="not_indexed",
+        nullable=False,
+    )
+    chunk_count: Mapped[int | None] = mapped_column(Integer, default=0, nullable=True)
+    index_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    indexed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )

@@ -29,12 +29,17 @@ class DocumentCRUDTests(BaseAPITestCase):
         self._patch_tmp = patch.object(
             settings, "document_temp_dir", self._tmp_dir.name
         )
+        self._patch_index_submit = patch(
+            "src.services.retrieval_service.indexing_queue.submit"
+        )
         self._patch_docs.start()
         self._patch_tmp.start()
+        self._mock_index_submit = self._patch_index_submit.start()
 
     def tearDown(self) -> None:
         document_service.extraction_queue.wait_all(timeout=5.0)
         document_service.extraction_queue.shutdown(wait=True)
+        self._patch_index_submit.stop()
         self._patch_tmp.stop()
         self._patch_docs.stop()
         self._tmp_dir.cleanup()
@@ -117,7 +122,9 @@ class DocumentCRUDTests(BaseAPITestCase):
         self.assertEqual(doc1["output_format"], "md")
         self.assertEqual(doc1["status"], "completed")
         self.assertEqual(doc1["progress"], 100)
+        self.assertEqual(doc1["index_status"], "pending")
         self.assertTrue(doc1["is_active"])
+        self.assertEqual(self._mock_index_submit.call_count, 1)
         self.assertEqual(doc1["page_count"], 3)
         self.assertEqual(doc1["char_count"], len(extracted_md.text))
         self.assertTrue(doc1["text_file_path"].endswith(".md"))

@@ -5,11 +5,13 @@ from sqlalchemy import ColumnElement, select, update
 from sqlalchemy.orm import Session
 
 from src.core.model_loader import model_loader
+from src.embeddings.embedder import delete_workspace_bm25_vocab
 from src.models.document import Document
 from src.models.gguf_model import GGUFModel
 from src.models.workspace import Workspace
 from src.schemas.workspace import WorkspaceCreate, WorkspaceUpdate
 from src.services.base import BaseCRUDService
+from src.vectordb.vector_store import vector_store
 
 
 def _deactivate_other_workspaces(
@@ -173,5 +175,7 @@ def delete_workspace(db: Session, workspace_id: str) -> None:
             fallback.is_active = True
 
     db.commit()
+    vector_store.delete_by_workspace(workspace.id)
+    delete_workspace_bm25_vocab(workspace.id)
     for path in [*model_paths, *doc_paths]:
         Path(path).unlink(missing_ok=True)

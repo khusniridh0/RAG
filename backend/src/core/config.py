@@ -113,6 +113,50 @@ class DocumentsSection(BaseModel):
         return _must_not_be_blank(value)
 
 
+class VectorDBSection(BaseModel):
+    mode: Literal["local", "server"]
+    qdrant_path: str
+    qdrant_url: str | None = None
+    qdrant_api_key: str | None = None
+    collection_name: str
+    upsert_batch_size: int = Field(..., ge=1, le=4096)
+
+    @field_validator("qdrant_path", "collection_name")
+    @classmethod
+    def validate_non_blank(cls, value: str) -> str:
+        return _must_not_be_blank(value)
+
+
+class EmbeddingsSection(BaseModel):
+    dense_model: str
+    reranker_model: str
+    dense_dim: int = Field(..., gt=0)
+    device: Literal["cpu", "cuda", "auto"]
+    num_threads: int = Field(..., ge=1, le=64)
+    batch_size: int = Field(..., ge=1, le=256)
+    max_seq_length: int = Field(..., ge=64, le=8192)
+    embed_token_budget: int = Field(..., ge=64, le=8192)
+    header_token_budget: int = Field(..., ge=16, le=512)
+    offline_mode: bool
+    bm25_vocab_dir: str
+
+    @field_validator("dense_model", "reranker_model", "bm25_vocab_dir")
+    @classmethod
+    def validate_non_blank(cls, value: str) -> str:
+        return _must_not_be_blank(value)
+
+
+class RetrievalSection(BaseModel):
+    default_stage1_top_k: int = Field(..., ge=1, le=100)
+    default_final_top_k: int = Field(..., ge=1, le=50)
+    default_prefetch_limit: int = Field(..., ge=10, le=200)
+    broad_stage1_top_k: int = Field(..., ge=1, le=100)
+    broad_final_top_k: int = Field(..., ge=1, le=50)
+    enable_cross_refs: bool
+    max_supporting_refs: int = Field(..., ge=0, le=20)
+    dedup_jaccard_threshold: float = Field(..., ge=0.0, le=1.0)
+
+
 class YamlConfig(BaseModel):
     app: AppSection
     logging: LoggingSection
@@ -120,10 +164,14 @@ class YamlConfig(BaseModel):
     cors: CorsSection
     models: ModelsSection
     documents: DocumentsSection
+    vectordb: VectorDBSection
+    embeddings: EmbeddingsSection
+    retrieval: RetrievalSection
 
 
 class EnvCredentials(BaseSettings):
     database_url: str
+    qdrant_api_key: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -160,6 +208,9 @@ class Settings(BaseModel):
     document_max_concurrent_jobs: int
     document_docling_device: Literal["cpu", "cuda", "auto"]
     document_docling_num_threads: int
+    vectordb: VectorDBSection
+    embeddings: EmbeddingsSection
+    retrieval: RetrievalSection
 
 
 def _load_yaml_config(config_path: Path) -> YamlConfig:
@@ -207,6 +258,12 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
         )
         raise SystemExit(1) from exc
 
+    vectordb_cfg = yaml_cfg.vectordb
+    if env_creds.qdrant_api_key and not vectordb_cfg.qdrant_api_key:
+        vectordb_cfg = vectordb_cfg.model_copy(
+            update={"qdrant_api_key": env_creds.qdrant_api_key}
+        )
+
     return Settings(
         app_name=yaml_cfg.app.name,
         app_version=yaml_cfg.app.version,
@@ -230,6 +287,9 @@ def load_settings(config_path: str | Path = "config.yaml") -> Settings:
         document_max_concurrent_jobs=yaml_cfg.documents.max_concurrent_jobs,
         document_docling_device=yaml_cfg.documents.docling_device,
         document_docling_num_threads=yaml_cfg.documents.docling_num_threads,
+        vectordb=vectordb_cfg,
+        embeddings=yaml_cfg.embeddings,
+        retrieval=yaml_cfg.retrieval,
     )
 
 

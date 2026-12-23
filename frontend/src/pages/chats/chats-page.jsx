@@ -8,8 +8,6 @@ import {
   Flame,
   MessageCircleDashedIcon,
   Send,
-  ThumbsDown,
-  ThumbsUp,
   User,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -56,8 +54,12 @@ import {
   clearChatHistory,
   getChatHistory,
   streamChatCompletions,
-  updateMessageFeedback,
 } from '@/services/chat'
+import {
+  MOCK_CHAT_MODEL,
+  USE_CHAT_MOCK,
+  simulateChatStream,
+} from '@/services/chat-mock'
 import { getActiveModel } from '@/services/models'
 import { cleanPlainText } from '@/utils/general'
 
@@ -67,35 +69,22 @@ export function ChatsPage() {
   const [input, setInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [reference, setReference] = useState(false)
-  const [activeModel, setActiveModel] = useState(null)
+  const [activeModel, setActiveModel] = useState(
+    USE_CHAT_MOCK ? MOCK_CHAT_MODEL : null
+  )
   const [activeCitation, setActiveCitation] = useState(null)
-  const [feedbackMap, setFeedbackMap] = useState({})
   const [copiedMessageId, setCopiedMessageId] = useState(null)
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false)
   const [isResetting, setIsResetting] = useState(false)
   const abortControllerRef = useRef(null)
 
-  const handleFeedback = async (messageId, type) => {
-    if (!messageId) return
-    const current = feedbackMap[messageId]
-    const newRating = current === type ? null : type
-
-    setFeedbackMap((prev) => ({ ...prev, [messageId]: newRating }))
-
-    try {
-      await updateMessageFeedback(messageId, { rating: newRating })
-    } catch (err) {
-      setFeedbackMap((prev) => ({ ...prev, [messageId]: current }))
-      console.error('Failed to update feedback:', err)
-    }
-  }
-
   const handleResetChat = async () => {
     setIsResetting(true)
     try {
-      await clearChatHistory()
+      if (!USE_CHAT_MOCK) {
+        await clearChatHistory()
+      }
       setMessages([])
-      setFeedbackMap({})
       toast.success('Riwayat percakapan dihapus.')
       setIsResetDialogOpen(false)
     } catch (err) {
@@ -107,6 +96,14 @@ export function ChatsPage() {
   }
 
   useEffect(() => {
+    if (USE_CHAT_MOCK) {
+      return () => {
+        if (abortControllerRef.current) {
+          abortControllerRef.current.abort()
+        }
+      }
+    }
+
     let isMounted = true
 
     const initChatData = async () => {
@@ -127,13 +124,6 @@ export function ChatsPage() {
           Array.isArray(historyRes.value?.messages)
         ) {
           setMessages(historyRes.value.messages)
-          const initialFeedback = {}
-          historyRes.value.messages.forEach((msg) => {
-            if (msg.id && msg.rating) {
-              initialFeedback[msg.id] = msg.rating
-            }
-          })
-          setFeedbackMap(initialFeedback)
         }
       } catch (err) {
         console.warn('Init chat error:', err)
@@ -168,6 +158,8 @@ export function ChatsPage() {
       role: 'assistant',
       content: '',
       sources: [],
+      thinkingStartedAt: Date.now(),
+      thinkingDuration: null,
     }
 
     const nextMessages = [...messages, userMessage]
@@ -187,8 +179,10 @@ export function ChatsPage() {
     const controller = new AbortController()
     abortControllerRef.current = controller
 
+    const streamFn = USE_CHAT_MOCK ? simulateChatStream : streamChatCompletions
+
     try {
-      await streamChatCompletions({
+      await streamFn({
         messages: nextMessages.map((m) => ({
           role: m.role,
           content: m.content || '',
@@ -207,11 +201,20 @@ export function ChatsPage() {
         },
         onDelta: (token) => {
           setMessages((prev) =>
-            prev.map((msg) =>
-              msg.id === assistantMessageId
-                ? { ...msg, content: (msg.content || '') + token }
-                : msg
-            )
+            prev.map((msg) => {
+              if (msg.id !== assistantMessageId) return msg
+              const nextDuration =
+                msg.thinkingDuration !== null && msg.thinkingDuration !== undefined
+                  ? msg.thinkingDuration
+                  : msg.thinkingStartedAt
+                    ? Math.max(1, Math.round((Date.now() - msg.thinkingStartedAt) / 1000))
+                    : null
+              return {
+                ...msg,
+                thinkingDuration: nextDuration,
+                content: (msg.content || '') + token,
+              }
+            })
           )
         },
         onDone: async (meta) => {
@@ -224,7 +227,7 @@ export function ChatsPage() {
                 msg.id === assistantMessageId ? { ...msg, id: realId } : msg
               )
             )
-          } else {
+          } else if (!USE_CHAT_MOCK) {
             try {
               const history = await getChatHistory({ limit: 50 })
               if (Array.isArray(history?.messages)) {
@@ -336,14 +339,14 @@ export function ChatsPage() {
 
                           <div
                             className={`flex max-w-[85%] flex-col gap-1.5 md:max-w-[78%] ${
-                              isUser ? 'items-end' : 'items-start'
+                              isUser ? 'items-end' : 'min-w-0 flex-1 items-start'
                             }`}
                           >
                             <div
                               className={`rounded-2xl px-4 py-3 shadow-xs ${
                                 isUser
                                   ? 'rounded-tr-xs bg-primary text-sm text-primary-foreground'
-                                  : 'rounded-tl-xs border border-border/70 bg-card text-card-foreground'
+                                  : 'w-full min-w-0 rounded-tl-xs border border-border/70 bg-card text-card-foreground'
                               }`}
                             >
                               {!isUser && !message.content && isLoading ? (
@@ -357,6 +360,17 @@ export function ChatsPage() {
                                 </p>
                               ) : (
                                 <>
+                                  {message.thinkingDuration !== null &&
+                                    message.thinkingDuration !== undefined && (
+                                      <div className="mb-3">
+                                        <ChatThinkingStatus
+                                          modelName={activeModelName}
+                                          sourcesCount={message.sources?.length || 0}
+                                          isDone
+                                          durationSeconds={message.thinkingDuration}
+                                        />
+                                      </div>
+                                    )}
                                   <FormattedMessage
                                     text={message.content}
                                     sources={message.sources}
@@ -365,38 +379,6 @@ export function ChatsPage() {
                                   />
 
                                   <div className="mt-2 flex items-center justify-end gap-1.5">
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      onClick={() =>
-                                        handleFeedback(message.id, 'dislike')
-                                      }
-                                      title="Tidak suka jawaban"
-                                      className={`group relative cursor-pointer transition-colors ${
-                                        feedbackMap[message.id] === 'dislike'
-                                          ? 'bg-rose-500/15 text-rose-500 hover:bg-rose-500/25 hover:text-rose-500'
-                                          : 'text-muted-foreground hover:text-foreground'
-                                      }`}
-                                    >
-                                      <span className="absolute inline-flex h-full w-full rounded-lg bg-muted opacity-0 group-hover:animate-ping group-hover:opacity-75" />
-                                      <ThumbsDown className="size-3.5" />
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      onClick={() =>
-                                        handleFeedback(message.id, 'like')
-                                      }
-                                      title="Suka jawaban"
-                                      className={`group relative cursor-pointer transition-colors ${
-                                        feedbackMap[message.id] === 'like'
-                                          ? 'bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25 hover:text-emerald-500'
-                                          : 'text-muted-foreground hover:text-foreground'
-                                      }`}
-                                    >
-                                      <span className="absolute inline-flex h-full w-full rounded-lg bg-muted opacity-0 group-hover:animate-ping group-hover:opacity-75" />
-                                      <ThumbsUp className="size-3.5" />
-                                    </Button>
                                     <Button
                                       variant="ghost"
                                       size="icon"

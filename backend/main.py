@@ -9,8 +9,10 @@ from src.core.config import settings
 from src.core.database import ensure_default_workspace, init_db
 from src.core.logging import register_request_logging_middleware, setup_logging
 from src.core.model_loader import model_loader
-from src.services import document_service, gguf_model_service
+from src.embeddings.embedder import embedding_engine
+from src.services import document_service, gguf_model_service, retrieval_service
 from src.utils.helpers import register_exception_handlers
+from src.vectordb.vector_store import vector_store
 
 setup_logging(log_file=settings.log_file, level=settings.log_level)
 
@@ -37,6 +39,13 @@ OPENAPI_TAGS = [
             "and stream live processing progress via SSE."
         ),
     },
+    {
+        "name": "Retrieval",
+        "description": (
+            "Index extracted documents into Qdrant (dense BAAI/bge-m3 + sparse BM25) "
+            "and run hybrid retrieval with CPU Cross-Encoder reranking."
+        ),
+    },
 ]
 
 
@@ -46,10 +55,14 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     ensure_default_workspace()
     gguf_model_service.deactivate_all_models()
     document_service.fail_interrupted_documents()
+    retrieval_service.fail_interrupted_indexing()
     try:
         yield
     finally:
         document_service.extraction_queue.shutdown(wait=False)
+        retrieval_service.indexing_queue.shutdown(wait=False)
+        vector_store.close()
+        embedding_engine.unload()
         model_loader.unload()
 
 

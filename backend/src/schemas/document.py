@@ -6,6 +6,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from src.schemas.common import BaseResourceResponse, strip_non_blank
 
 DocumentStatus = Literal["pending", "processing", "completed", "failed"]
+DocumentIndexStatus = Literal[
+    "not_indexed", "pending", "indexing", "indexed", "skipped", "failed"
+]
 DocumentOutputFormat = Literal["md", "txt"]
 
 
@@ -76,6 +79,10 @@ class DocumentResponse(BaseResourceResponse):
     is_active: bool
     progress: int
     error_message: str | None
+    index_status: str = "not_indexed"
+    chunk_count: int | None = 0
+    index_error: str | None = None
+    indexed_at: datetime | None = None
 
 
 class DocumentContentResponse(BaseModel):
@@ -99,4 +106,8 @@ class DocumentStatusEvent(BaseModel):
     page_count: int | None
     char_count: int | None
     error_message: str | None
+    index_status: str = "not_indexed"
+    chunk_count: int | None = 0
+    index_error: str | None = None
+    indexed_at: datetime | None = None
     updated_at: datetime

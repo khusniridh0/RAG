@@ -81,6 +81,13 @@ All endpoints use a consistent envelope: `{"status": "ok" | "error", "message": 
 - `PATCH /api/documents/{document_id}` — Update document `name` or `category`
 - `DELETE /api/documents/{document_id}` — Delete document record and `.md`/`.txt` file from disk
 
+### Retrieval & Indexing (CPU-Only Embedding/Reranking + Qdrant, Scoped to Active Workspace)
+- `POST /api/retrieval/search` — Hybrid retrieval (Dense `BAAI/bge-m3` + Sparse BM25 RRF) + CPU Cross-Encoder reranking (`BAAI/bge-reranker-v2-m3`) + optional 1-hop cross-reference expansion
+- `POST /api/retrieval/index/workspace` — Queue macro-batch indexing for completed documents in the active workspace (`only_unindexed`)
+- `POST /api/retrieval/index/documents/{document_id}` — Queue indexing or re-indexing for one document
+- `GET /api/retrieval/status` — Get indexing counts, total chunks, Qdrant mode, and embedding device summary
+- `DELETE /api/retrieval/index/documents/{document_id}` — Remove vectors for one document and reset `index_status` to `not_indexed`
+
 ## Quality Checks & Tests
 
 ```bash

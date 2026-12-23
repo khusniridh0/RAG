@@ -85,7 +85,7 @@ export function NavMain({ documents: propDocuments }) {
 
   const isCategoryValid = hasExistingCategories
     ? Boolean(effectiveCategory) &&
-      (effectiveCategory !== 'Other' || Boolean(otherCategory?.trim()))
+    (effectiveCategory !== 'Other' || Boolean(otherCategory?.trim()))
     : Boolean(otherCategory?.trim())
 
   const handleCategoryChange = (val) => {
@@ -128,6 +128,7 @@ export function NavMain({ documents: propDocuments }) {
   return (
     <Dialog
       open={Boolean(isModalOpen)}
+      disablePointerDismissal
       onOpenChange={(open) => !open && handleCloseModal()}
     >
       <SidebarGroup>
@@ -270,7 +271,7 @@ export function NavMain({ documents: propDocuments }) {
                   setFiles={handleFileChange}
                   accept=".pdf"
                   multiple
-                  maxFiles={50}
+                  maxFiles={2000}
                   maxSizeMb={50}
                   isLoading={isUploading}
                   uploadProgressMap={uploadProgressMap}

@@ -1,0 +1,28 @@
+# Python bytecode & tooling caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+
+# OS & editor files
+.DS_Store
+*.swp
+*.swo
+
+# Local LLM models & raw/development datasets
+models/
+development/
+
+# Local scratchpads & empty agent instructions
+backend/note.md
+backend/.agent/
+frontend/.agent/instruction.md
+
+# Experimental / offline compute & evaluation workspaces
+compute/
+find-tunning/
+pengujian-retrival/
+retrival-test/
